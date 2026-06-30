@@ -1,0 +1,132 @@
+{
+  "_comment": "Central data-driven config for Stage A (scan selection). Pure-JSON so it can be consumed by the stdlib Python CLIs with no third-party deps. Two selection SOURCES are supported: 'csv' (LONI/IDA study CSV joined to S3 by ImageID -- ADNI, HABSHD) and 's3keys' (worklist derived directly from S3 key listings -- SCAN, OASIS, which have no usable study CSV). The include/exclude/priority/tracer rules under 'selection'/'tracers' are SHARED across all datasets and operate on a scan 'description' string.",
+
+  "bucket": "adnirawt1wtauamyloid-120076866352-us-east-1-an",
+
+  "datasets": {
+    "ADNI": {
+      "enabled": true,
+      "source": "csv",
+      "layout": "loni",
+      "csv": {
+        "T1w": "T1W_6_19_2026.csv",
+        "amyloid": "AmyloidPET_6_19_2026.csv",
+        "tau": "TAUPET_6_19_2026.csv"
+      },
+      "id_col": "Image Data ID",
+      "subject_col": "Subject",
+      "description_col": "Description",
+      "date_col": "Acq Date",
+      "format_col": "Format",
+      "group_col": "Group",
+      "modality_prefix": {
+        "T1w": "T1W/ADNI",
+        "amyloid": "AmyloidPET/ADNI",
+        "tau": "TAUPET/ADNI"
+      },
+      "subject_to_bids": "strip_nonalnum"
+    },
+
+    "HABSHD": {
+      "enabled": true,
+      "source": "csv",
+      "layout": "loni",
+      "csv": {
+        "T1w": "HABSHD_T1W_6_27_2026.csv",
+        "amyloid": "HABSHD_Amyloid_6_27_2026.csv",
+        "tau": "HABSHD_TAU_6_27_2026.csv"
+      },
+      "id_col": "Image Data ID",
+      "subject_col": "Subject",
+      "description_col": "Description",
+      "date_col": "Acq Date",
+      "format_col": "Format",
+      "group_col": "Group",
+      "modality_prefix": {
+        "T1w": "HABSHD_T1W/HABS_HD",
+        "amyloid": "HABSHD_Amyloid/HABS_HD",
+        "tau": "HABSHD_TAU/HABS_HD"
+      },
+      "subject_to_bids": "strip_nonalnum"
+    },
+
+    "OASIS": {
+      "enabled": true,
+      "source": "s3keys",
+      "layout": "oasis",
+      "_note": "OASIS-3 is already distributed as NIfTI with BIDS-style filenames (sub-OAS3xxxx_ses-dNNNN[_run-NN][_acq-TRC]_{T1w,pet}.nii.gz). No DICOM, no LONI CSV: Stage A reads the S3 key listing directly and trusts the embedded BIDS labels. Sessions are day-offsets from baseline (ses-dNNNN). Stage B imports these NIfTIs as-is (no dcm2niix).",
+      "s3_root": "oasis3",
+      "listing": { "all": "oasis3_keys.txt" },
+      "exclude_prefixes": ["oasis3/_verification/"],
+      "pet_acq_modality": {
+        "AV45": "amyloid",
+        "FBP": "amyloid",
+        "PIB": "amyloid",
+        "AV1451": "tau",
+        "FTP": "tau",
+        "FDG": "__skip__"
+      },
+      "subject_to_bids": "asis"
+    },
+
+    "SCAN": {
+      "enabled": true,
+      "source": "s3keys",
+      "layout": "scan",
+      "_note": "SCAN (Standardized Centralized Alzheimer's & Related Dementias Neuroimaging) is DICOM but laid out as scan/<MRI|PET|FMRI>/SCAN_<NACCID>_<ImageID>_<desc>/<file>.dcm -- subject(NACC), ImageID, and series description are all embedded in the SINGLE series-folder name (no subject/date nesting, no study CSV). Stage A derives the worklist from the series-folder listing. Session date is NOT in the key; it is resolved in Stage B from the DICOM AcquisitionDate, so bids_ses is deferred (ses_deferred=1) and every accepted series is kept (dedup key includes ImageID).",
+      "s3_root": "scan",
+      "modality_dirs": { "MRI": "T1w", "PET": "__pet__", "FMRI": "__skip__" },
+      "listing": { "MRI": "scan_MRI.txt", "PET": "scan_PET.txt", "FMRI": "scan_FMRI.txt" },
+      "subject_to_bids": "strip_nonalnum"
+    }
+  },
+
+  "selection": {
+    "T1w": {
+      "include_regex": "(?i)(mp-?rage|mprage|ir-?fspgr|fspgr|spgr|sag.*t1|\\bt1\\b|t1[ _-]?w|3d[ _-]?t1|3d[ _-]?sag|t1[ _-]?mprage)",
+      "exclude_regex": "(?i)(flair|t2|star|swi|\\bmip\\b|mag_image|pha_image|dti|dwi|\\basl\\b|pcasl|perfusion|\\bbold\\b|resting|\\brest\\b|dixon|field.?map|fieldmap|\\bb1\\b|calibration|scout|localiz|survey|phoenix|smartbrain|\\bcal\\b|_nd\\b|setter|phantom|\\b2d\\b|\\bgre\\b|\\bpd\\b)",
+      "drop_formats": ["ECAT", "HRRT"],
+      "priority_regex": [
+        ["(?i)accelerated.*sag.*mprage|sag.*3d.*accel", 100],
+        ["(?i)mprage[ _]?grappa2|mprage[ _]?sense2", 90],
+        ["(?i)\\bmprage\\b|\\bmp-rage\\b", 80],
+        ["(?i)ir-?fspgr|fspgr|spgr", 70],
+        ["(?i)\\bt1\\b|3d[ _-]?t1", 60],
+        ["(?i)repeat", -50],
+        ["(?i)_nd\\b|nd_|no.?dis", -30]
+      ]
+    },
+    "amyloid": {
+      "include_regex": "(?i)(av-?45|fbp|fbb|florbetap|florbetab|amyvid|\\bpib\\b|nav-?4694|\\bnav\\b|amyloid)",
+      "exclude_regex": "(?i)(transmission|phantom|\\bqc\\b|\\bfdg\\b|\\btau\\b|flortaucipir|tauvid|\\bt807\\b|av-?1451|mk-?6240|\\bmk\\b|pi-?2620)",
+      "drop_formats": ["ECAT", "HRRT"],
+      "priority_regex": [
+        ["(?i)raw|dynamic|\\bdyn\\b|[46]x ?5 ?min|4x300|6x300|list", 100],
+        ["(?i)\\bac\\b|coreg|avg|average|static|mean|suvr", 60]
+      ]
+    },
+    "tau": {
+      "include_regex": "(?i)(av-?1451|flortaucipir|tauvid|\\bt807\\b|mk-?6240|\\bmk\\b|pi-?2620|\\btau\\b)",
+      "exclude_regex": "(?i)(transmission|phantom|\\bqc\\b|\\bfdg\\b|amyloid|amyvid|av-?45|\\bfbb\\b|\\bfbp\\b|florbetap|florbetab|\\bpib\\b|nav-?4694)",
+      "drop_formats": ["ECAT", "HRRT"],
+      "priority_regex": [
+        ["(?i)raw|dynamic|\\bdyn\\b|[46]x ?5 ?min|4x300|6x300|list", 100],
+        ["(?i)\\bac\\b|coreg|avg|average|static|mean|suvr", 60]
+      ]
+    }
+  },
+
+  "tracers": {
+    "amyloid": [
+      ["(?i)av-?45|fbp|florbetap|amyvid", "florbetapir", "18F"],
+      ["(?i)fbb|florbetab", "florbetaben", "18F"],
+      ["(?i)nav-?4694|\\bnav\\b", "NAV4694", "18F"],
+      ["(?i)\\bpib\\b|11c|c-?11", "PiB", "11C"]
+    ],
+    "tau": [
+      ["(?i)av-?1451|flortaucipir|tauvid|\\bt807\\b|\\bftp\\b", "flortaucipir", "18F"],
+      ["(?i)mk-?6240|\\bmk\\b", "MK6240", "18F"],
+      ["(?i)pi-?2620", "PI2620", "18F"]
+    ]
+  }
+}

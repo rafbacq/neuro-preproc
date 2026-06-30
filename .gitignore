@@ -1,0 +1,8 @@
+out/
+*.jsonl
+keys_*.txt
+work/
+.nextflow*
+containers/sif/
+__pycache__/
+*.pyc

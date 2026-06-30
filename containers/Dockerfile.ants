@@ -1,0 +1,61 @@
+# Stages C & D: structural (ANTs longitudinal + VBM) and PET registration.
+# Bundles ANTs, FSL, AFNI, Convert3D, python (nibabel/nilearn), awscli, jq.
+#
+# Base image ships ANTs prebuilt; we layer FSL/AFNI/c3d on top.
+FROM antsx/ants:v2.5.3
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl unzip git jq bc dc tcsh libgomp1 \
+        python3 python3-pip file \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- FSL (fslinstaller, minimal) ---------------------------------------- #
+# For a slimmer image, install only the needed FSL tools; full install shown.
+RUN curl -fsSL https://fsl.fmrib.ox.ac.uk/fsldownloads/fslconda/releases/fslinstaller.py \
+      -o /tmp/fslinstaller.py \
+    && python3 /tmp/fslinstaller.py -d /opt/fsl -V 6.0.7.13 --no_self_update \
+    && rm -f /tmp/fslinstaller.py
+ENV FSLDIR=/opt/fsl
+ENV PATH="${FSLDIR}/share/fsl/bin:${PATH}"
+ENV FSLOUTPUTTYPE=NIFTI_GZ
+
+# ---- AFNI (3dFWHMx for PET smoothness estimation) ----------------------- #
+RUN curl -fsSL -o /tmp/afni.tgz \
+      https://afni.nimh.nih.gov/pub/dist/tgz/linux_ubuntu_24_64.tgz \
+    && mkdir -p /opt/afni && tar -xzf /tmp/afni.tgz -C /opt/afni --strip-components=1 \
+    && rm /tmp/afni.tgz
+ENV PATH="/opt/afni:${PATH}"
+
+# ---- Convert3D (c3d_affine_tool for FSL<->ITK matrices) ----------------- #
+RUN curl -fsSL -o /tmp/c3d.tgz \
+      "https://downloads.sourceforge.net/project/c3d/c3d/Nightly/c3d-nightly-Linux-gcc64.tar.gz" \
+    && tar -xzf /tmp/c3d.tgz -C /opt && ln -s /opt/c3d-*/bin/* /usr/local/bin/ \
+    && rm /tmp/c3d.tgz
+
+# ---- python imaging libs + awscli --------------------------------------- #
+# matplotlib is needed by qc_structural.py (via nilearn) to render the QC overlays.
+RUN pip3 install --no-cache-dir --break-system-packages \
+        nibabel nilearn numpy scipy matplotlib \
+    && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/aws.zip \
+    && unzip -q /tmp/aws.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/aws.zip
+
+# ---- DeepMRSeg / DLICV (the lab's explicit skull-strip; Stage C Option B) -- #
+# Provides `deepmrseg_apply --task dlicv`, called by vendor/.../skullstripping_deepmrseg.sh.
+# Heavy (pulls TensorFlow); kept in its own layer. The dlicv model is pre-fetched
+# to $HOME/.deepmrseg/trained_models/dlicv/ where the script looks for it; if the
+# build host has no network the script will fetch it at first run instead.
+RUN pip3 install --no-cache-dir --break-system-packages "tensorflow-cpu>=2.9,<2.16" \
+    && pip3 install --no-cache-dir --break-system-packages \
+         "git+https://github.com/CBICA/DeepMRSeg.git" \
+    && ( deepmrseg_downloadmodel --model dlicv \
+         || echo "WARN: dlicv model not pre-fetched at build; will download at runtime" )
+
+# ---- pipeline scripts + vendored PM code -------------------------------- #
+COPY pipeline /opt/pipeline
+COPY vendor   /opt/vendor
+RUN chmod +x /opt/pipeline/stageC_structural/*.sh /opt/pipeline/stageD_pet/*.sh \
+             /opt/vendor/tom_pet_registration/*.sh /opt/vendor/tom_t1_pipeline2/*.sh || true
+ENV PATH="/opt/pipeline/stageC_structural:/opt/pipeline/stageD_pet:${PATH}"
+ENV ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS=1
+WORKDIR /work

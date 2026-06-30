@@ -1,0 +1,43 @@
+# Human-facing infra / reference config. The Nextflow run reads workflow/nextflow.config;
+# this file documents the same knobs in one place and is the source of truth for
+# operators. Keep the two in sync (or template nextflow.config from this).
+
+buckets:
+  raw:          adnirawt1wtauamyloid-120076866352-us-east-1-an   # IMMUTABLE - list/get only
+  rawdata_bids: neuro-rawdata-bids                               # create separately
+  derivatives:  neuro-derivatives
+
+aws:
+  account: "120076866352"
+  region:  us-east-1
+  batch_queue: neuro-spot          # Batch queue backed by a Spot compute environment
+  ecr: 120076866352.dkr.ecr.us-east-1.amazonaws.com/neuro
+
+common_space: MNI152NLin2009cAsym  # final template space for VBM + PET
+
+templates:
+  dir:       /opt/templates/mni2009c        # baked into the ants image or staged from S3
+  reference: /opt/templates/mni2009c/MNI_reference.nii.gz
+
+references:                         # PET SUVR reference regions (locked decisions)
+  amyloid: /opt/atlases/whole_cerebellum_MNI.nii.gz
+  tau:     /opt/atlases/inferior_cerebellar_gm_MNI.nii.gz
+
+atlases:                            # ROI tables
+  amyloid_roi: /opt/atlases/centiloid_ctx_MNI.nii.gz   # Centiloid cortical target
+  tau_roi:     /opt/atlases/braak_MNI.nii.gz           # Braak stage ROIs
+
+parameters:
+  vbm_smoothing_sigma: 2.54         # ~6 mm FWHM (fslmaths sigma)
+  pet_fwhm_mm: 8                    # PET target smoothness
+  deface: true
+
+harmonization:
+  method: longCombat
+  batch_var: scanner
+  preserve: [age, sex, dx, icv]
+  random_effect: subject            # longitudinal random intercept
+
+selection:                          # see config/datasets.json for the actual regexes
+  drop_pet_formats: [ECAT, HRRT]
+  one_primary_per: "(subject, session[, tracer])"

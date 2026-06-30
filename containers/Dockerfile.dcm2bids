@@ -1,0 +1,28 @@
+# Stage B: DICOM -> NIfTI/BIDS conversion + validation
+# dcm2niix (DICOM->NIfTI), pydeface (anat defacing), bids-validator, awscli, jq.
+FROM python:3.11-slim
+
+ARG DCM2NIIX_VERSION=v1.0.20240202
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl unzip git jq nodejs npm \
+    && rm -rf /var/lib/apt/lists/*
+
+# dcm2niix (prebuilt release)
+RUN curl -fsSL -o /tmp/dcm2niix.zip \
+      "https://github.com/rordenlab/dcm2niix/releases/download/${DCM2NIIX_VERSION}/dcm2niix_lnx.zip" \
+    && unzip /tmp/dcm2niix.zip -d /usr/local/bin && chmod +x /usr/local/bin/dcm2niix \
+    && rm /tmp/dcm2niix.zip
+
+# python tooling + awscli v2
+RUN pip install --no-cache-dir pydeface nibabel numpy \
+    && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/aws.zip \
+    && unzip -q /tmp/aws.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/aws.zip
+
+# bids-validator (deno/npm)
+RUN npm install -g bids-validator@1.14.0 && npm cache clean --force
+
+COPY pipeline/stageB_bids/dcm_to_bids.sh /opt/pipeline/dcm_to_bids.sh
+RUN chmod +x /opt/pipeline/dcm_to_bids.sh
+ENV PATH="/opt/pipeline:${PATH}"
+WORKDIR /work

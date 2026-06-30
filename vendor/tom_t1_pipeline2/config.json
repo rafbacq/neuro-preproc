@@ -1,0 +1,47 @@
+{
+	"templates": {
+		"t1": "/Users/earnestt1234/Documents/sotiras/oasis_templates/oasis_t1_atlases.txt",
+		"t2": "/Users/earnestt1234/Documents/sotiras/oasis_templates/oasis_t2_atlases.txt",
+		"labels": "/Users/earnestt1234/Documents/sotiras/oasis_templates/oasis_labels.txt"
+	},
+	"names": {
+		"preskullstripping": {
+			"input": "*_T1w.nii.gz",
+			"reoriented": "SOURCE_space-orig_desc-reorient_T1w.nii.gz",
+			"bias_corrected": "SOURCE_space-orig_desc-biascorrected_T1w.nii.gz",
+			"output": "SOURCE_space-orig_desc-preskullstrip_T1w.nii.gz"
+		},
+		"skullstripping": {
+			"input" : "*desc-preskullstrip_T1w.nii.gz",
+			"cropped": "SOURCE_space-orig_desc-autocropped_T1w.nii.gz",
+			"brain": "SOURCE_space-orig_desc-brain_T1w.nii.gz",
+			"brainmask": "SOURCE_space-orig_desc-brain_mask.nii.gz",
+			"slices": "SOURCE_desc-brain_slices.gif"
+		},
+		"registration": {
+			"input": "*brain_T1w.nii.gz",
+			"affine_mat": "SOURCE_from-orig_to-MNI152NLin6ASym_desc-affine_transform.mat",
+			"affine_reg": "SOURCE_space-MNI152NLin6ASym_desc-affine_T1w.nii.gz",
+			"affine_slices": "SOURCE_desc-affinereg_slices.gif",
+			"warp": "SOURCE_space-MNI152NLin6ASym_from-orig_to-MNI152NLin6ASym_desc-nonlinear_warpfield.nii.gz",
+			"jacobian": "SOURCE_space-MNI152NLin6ASym_from-orig_to-MNI152NLin6ASym_jacobian.nii.gz",
+			"combined_transform": "SOURCE_space-MNI152NLin6ASym_from-orig_to-MNI152NLin6ASym_desc-combinedtransform_warpfield.nii.gz",
+			"nonlinear_reg": "SOURCE_space-MNI152NLin6ASym_desc-nonlinear_T1w.nii.gz",
+			"nonlinear_slices": "SOURCE_desc-nonlinearreg_slices.gif"
+		},
+		"segmentation": {
+			"input_brain": "*brain_T1w.nii.gz",
+			"input_warp": "*warpfield.nii.gz",
+			"input_jacobian": "*jacobian.nii.gz",
+			"pve_csf": "SOURCE_space-orig_desc-csf_probseg.nii.gz",
+			"pve_csf_std": "SOURCE_space-MNI152NLin6ASym_desc-csf_probseg.nii.gz",
+			"pve_csf_std_mod": "SOURCE_space-MNI152NLin6ASym_desc-csfModulated_probseg.nii.gz",
+			"pve_gm": "SOURCE_space-orig_desc-gm_probseg.nii.gz",
+			"pve_gm_std": "SOURCE_space-MNI152NLin6ASym_desc-gm_probseg.nii.gz",
+			"pve_gm_std_mod": "SOURCE_space-MNI152NLin6ASym_desc-gmModulated_probseg.nii.gz",
+			"pve_gm_std_mod_smooth": "SOURCE_space-MNI152NLin6ASym_desc-gmModulatedSmoothed_probseg.nii.gz",
+			"gm_slices": "SOURCE_desc-graymatterregistration_slices.gif",
+			"pve_wm": "SOURCE_space-orig_desc-wm_probseg.nii.gz"
+		}
+	}
+}

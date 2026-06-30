@@ -1,0 +1,15 @@
+# Stage E (harmonize): longitudinal ComBat + assembly of feature matrices.
+FROM rocker/r-ver:4.4.1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libcurl4-openssl-dev libssl-dev libxml2-dev git unzip curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN R -e "install.packages(c('optparse','data.table','lme4','devtools'), repos='https://cloud.r-project.org')" \
+    && R -e "devtools::install_github('jcbeer/longCombat', upgrade='never')"
+
+RUN curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/aws.zip \
+    && unzip -q /tmp/aws.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/aws.zip
+
+COPY pipeline/stageE_qc_harmonize/longcombat.R /opt/pipeline/longcombat.R
+WORKDIR /work
