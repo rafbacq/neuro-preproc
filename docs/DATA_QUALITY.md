@@ -19,23 +19,44 @@ refresh; the OASIS upload was still in progress, so OASIS counts grow.
 | OASIS/T1w       |  4116 |  4107 |  2832 | s3keys |
 | OASIS/amyloid   |   400 |   400 |   400 | s3keys |
 | SCAN/T1w        | 21882 |  8827 |  8827 | s3keys |
-| SCAN/amyloid    |  2636 |  2636 |  2636 | s3keys |
-| SCAN/tau        |  2013 |  2013 |  2013 | s3keys |
-| SCAN/pet (unclassified) | 2216 | 0 | 0 → manual review | s3keys |
+| SCAN/amyloid    |  3490 |  3490 |  3490 | s3keys + DICOM tag |
+| SCAN/tau        |  2564 |  2564 |  2564 | s3keys + DICOM tag |
+| SCAN/pet (non-amyloid/tau) | 811 | 0 | 0 (FDG/acetate, excluded) | DICOM tag |
 | SCAN/fmri       |    51 |     0 |  0 (out of scope) | s3keys |
 
 Three worklists are written: `worklist_selected.csv` (primaries to process),
-`worklist_full.csv` (everything with a reason), and **`worklist_manual_review.csv`**
-(PET we could not assign a tracer to from the key alone — surfaced, never dropped).
+`worklist_full.csv` (everything with a reason), and `worklist_manual_review.csv`
+(PET with no resolvable tracer — now **empty**, see Finding 3).
 
-## ⚠️ Finding 1 — HABS-HD "T1W" contains no T1-weighted images (unchanged)
+## ⚠️ Finding 1 — HABS-HD "T1W" is SWI, verified at the DICOM-tag level
 
-Every row in `HABSHD_T1W_6_27_2026.csv` is SWI-derived (`SWI_Images`,
-`mIP_Images(SW)`, `Mag_Images`, `Pha_Images`) — **no MPRAGE/IR-FSPGR**. Stage A
-correctly selects **0** anatomical T1 for HABS-HD, so HABS-HD PET (~7155 scans)
-**cannot be registered/SUVR'd** until a real T1 collection is pulled from LONI.
+Not just the CSV label: reading the actual DICOM headers (`HABSHD_SWI/…`) proves
+the sequence identity — `ProtocolName=SWI`, `SequenceName=*swi3d1r`,
+**`EchoTime=20 ms`** (T2\*/susceptibility contrast; a T1 MPRAGE is ~2–4 ms),
+`FlipAngle=15°`, `SliceThickness=2 mm` anisotropic. This is a susceptibility-
+weighted GRE, **not** a T1. T1 contrast (short TE, inversion-prepared, ~1 mm
+isotropic) is what brain extraction, FSL FAST, and MNI registration all depend
+on, so SWI cannot substitute — and without a T1 anchor, HABS-HD PET can't be
+registered/SUVR'd. (The bucket now has a `HABSHD_SWI/` prefix and an empty
+`HABSHD_T1W/` — the SWI has been relabelled and the T1 slot cleared for re-download.)
+
+Three ways to handle it:
+1. **Keep + synthesize** — run **SynthSR** (FreeSurfer) on the SWI magnitude to
+   generate a pseudo-1 mm-T1, then process normally. Salvages PET anchoring and
+   coarse volumetrics; NOT recommended for fine VBM/thickness (synthetic-image
+   bias) and would need a "synthetic" batch covariate. Fallback, not first choice.
+2. **Don't use the T1** — either drop HABS-HD from structural analyses, or run an
+   **MR-free PET pipeline** (register PET directly to a tracer-specific PET
+   template in MNI, standard reference/target masks) to still get HABS-HD
+   amyloid/tau SUVR/Centiloid without any T1. Strong pragmatic option for ~7 k PET.
+3. **Pull the real T1** (in progress) — request the HABS-HD **3D T1 MPRAGE**
+   (Siemens `tfl3d1`, TE≈2–4 ms, TR≈1900–2400 ms + TI, FA≈8–9°, ~1 mm isotropic),
+   NOT the SWI/SWAN series. Verify the new DICOMs show those tags before trusting
+   them. Once they land in `HABSHD_T1W/`, Stage A selects them automatically
+   (the T1 include regex matches MPRAGE; the exclude regex still rejects any SWI).
+
 **Good news:** OASIS now supplies real, richly-longitudinal T1 (Finding 5), so the
-structural+longitudinal pipeline is exercised by real data regardless.
+structural + longitudinal pipeline is exercised by real data regardless.
 
 ## ⚠️ Finding 2 — ADNI PET includes non-DICOM formats (unchanged)
 
@@ -53,13 +74,19 @@ Selection parses the folder names directly. Consequences:
   scans correctly (it builds an order-independent within-subject template); but PET↔T1
   temporal matching in Stage D falls back to the nearest/only T1 (logged) because
   there is no date to match on.
-- **2216 PET series are tracer-unclassifiable from the name** (`PET Brain`,
-  `SCAN dynamic`, `Short no filter`, site protocol codes, and ~750 FDG which is
-  correctly excluded as neither amyloid nor tau). These go to
-  `worklist_manual_review.csv` and need a tracer-metadata join (the NACC/SCAN PET
-  metadata table) before processing — they are **never silently dropped or guessed**.
-- Rescued from messy names: `Amyvid`→florbetapir, `Tauvid`/`T807`→flortaucipir,
-  `Johnson/Bendlin MK`→MK6240 (~235 scans that would otherwise be lost).
+- **The 2216 name-unclassifiable PET are now resolved from the DICOM.**
+  `resolve_scan_pet_tracer.py` reads the `RadiopharmaceuticalInformationSequence`
+  from one DICOM per series (read-only; boto3; ~25 s for all 2216) and classifies
+  it — recovering **1404 real amyloid/tau scans** (florbetaben 555, flortaucipir
+  449, florbetapir 199, PiB 99, PI2620 56, MK6240 46). The remaining **811 are
+  genuinely non-target** (767 FDG + acetate/other) and are excluded with an
+  explicit reason. Net SCAN PET: amyloid 2636→**3490**, tau 2013→**2564**;
+  `worklist_manual_review.csv` is now empty. Nothing guessed, nothing dropped.
+- The resolver caches `image_id → tracer` (`scan_pet_tracers.csv`) so the DICOM
+  reads happen once; `select_scans.py` re-classifies the cached raw tag with the
+  current rules, so tracer-rule tweaks apply without re-reading S3.
+- Also rescued from messy names before touching DICOM: `Amyvid`→florbetapir,
+  `Tauvid`/`T807`→flortaucipir, `Johnson/Bendlin MK`→MK6240.
 
 ## ⚠️ Finding 4 — SCAN MRI is mostly *not* T1
 

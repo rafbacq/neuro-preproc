@@ -121,7 +121,7 @@
       ["(?i)av-?45|fbp|florbetap|amyvid", "florbetapir", "18F"],
       ["(?i)fbb|florbetab", "florbetaben", "18F"],
       ["(?i)nav-?4694|\\bnav\\b", "NAV4694", "18F"],
-      ["(?i)\\bpib\\b|11c|c-?11", "PiB", "11C"]
+      ["(?i)\\bpib\\b|pittsburgh|11c|c-?11", "PiB", "11C"]
     ],
     "tau": [
       ["(?i)av-?1451|flortaucipir|tauvid|\\bt807\\b|\\bftp\\b", "flortaucipir", "18F"],

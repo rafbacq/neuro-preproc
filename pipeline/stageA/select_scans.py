@@ -142,9 +142,21 @@ def build_rows_from_listing(dataset, dcfg, cfg, listings_dir):
     return []
 
 
+def _load_scan_tracer_cache(listings_dir):
+    """image_id -> resolved tracer row from resolve_scan_pet_tracer.py, if present."""
+    cache = {}
+    path = os.path.join(listings_dir, "scan_pet_tracers.csv")
+    if os.path.isfile(path):
+        with open(path) as fh:
+            for r in csv.DictReader(fh):
+                cache[r["image_id"]] = r
+    return cache
+
+
 def _rows_scan(dataset, dcfg, cfg, listings_dir):
     s3_root = dcfg.get("s3_root", "scan")
     bids_scheme = dcfg.get("subject_to_bids", "strip_nonalnum")
+    tracer_cache = _load_scan_tracer_cache(listings_dir)
     rows = []
     for mod_dir, target in dcfg.get("modality_dirs", {}).items():
         listing_name = dcfg.get("listing", {}).get(mod_dir)
@@ -179,12 +191,29 @@ def _rows_scan(dataset, dcfg, cfg, listings_dir):
                 rows.append(base); continue
             if target == "__pet__":
                 mod, tracer, iso, reason = common.classify_pet_modality(ser.description, cfg)
+                # fall back to the DICOM-tag resolution cache when the folder name
+                # was uninformative (resolve_scan_pet_tracer.py). We re-classify the
+                # cached RAW radiopharmaceutical string with the current config, so
+                # tracer-rule updates take effect without re-reading S3.
+                if mod is None and ser.image_id in tracer_cache:
+                    rp = (tracer_cache[ser.image_id].get("radiopharmaceutical") or "").strip()
+                    if rp:
+                        m2, t2, i2, _ = common.classify_pet_modality(rp, cfg)
+                        if m2:
+                            mod, tracer, iso, reason = m2, t2, i2, "resolved-from-dicom"
+                        else:
+                            # a real tracer, just not amyloid/tau (FDG, acetate): a
+                            # known exclusion, NOT something needing manual review
+                            reason = "excluded-nonamyloidtau:" + rp.split(" -- ")[0]
+                    else:
+                        reason = "pet-unreadable-dicom"  # tag missing -> still review
                 if mod is None:
                     base.update(modality="pet", include=False, reason=reason)
                 else:
                     score = common.priority_score(ser.description, cfg["selection"][mod])
-                    base.update(modality=mod, tracer=tracer, isotope=iso,
-                                include=True, reason="included", score=score)
+                    base.update(modality=mod, tracer=tracer, isotope=iso, include=True,
+                                reason=reason if reason == "resolved-from-dicom" else "included",
+                                score=score)
                 rows.append(base); continue
     return rows
 

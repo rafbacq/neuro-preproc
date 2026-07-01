@@ -40,16 +40,26 @@ RUN pip3 install --no-cache-dir --break-system-packages \
     && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/aws.zip \
     && unzip -q /tmp/aws.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/aws.zip
 
-# ---- DeepMRSeg / DLICV (the lab's explicit skull-strip; Stage C Option B) -- #
-# Provides `deepmrseg_apply --task dlicv`, called by vendor/.../skullstripping_deepmrseg.sh.
-# Heavy (pulls TensorFlow); kept in its own layer. The dlicv model is pre-fetched
-# to $HOME/.deepmrseg/trained_models/dlicv/ where the script looks for it; if the
-# build host has no network the script will fetch it at first run instead.
-RUN pip3 install --no-cache-dir --break-system-packages "tensorflow-cpu>=2.9,<2.16" \
+# ---- pluggable brain extraction (Stage C skullstrip.sh) -------------------- #
+# skullstrip.sh chooses a backend at runtime (--skullstrip); this layer provides
+# them, and NONE is allowed to break the image build:
+#   * HD-BET (default): deep-learning, robust on clinical/pathological brains,
+#     pip-installable on CPU torch. This is the reliable escape from DeepMRSeg's
+#     TensorFlow pinning.
+#   * DeepMRSeg / DLICV (PM-exact): kept as an option; install is NON-fatal.
+#   * FSL BET: already present above (zero extra deps -- `--skullstrip bet`).
+#   * SynthStrip: add FreeSurfer if you want `--skullstrip synthstrip`.
+# skullstrip.sh fails LOUD if the method you pick isn't installed, so any gap is
+# caught immediately rather than silently.
+RUN pip3 install --no-cache-dir --break-system-packages \
+        torch --index-url https://download.pytorch.org/whl/cpu \
     && pip3 install --no-cache-dir --break-system-packages \
-         "git+https://github.com/CBICA/DeepMRSeg.git" \
-    && ( deepmrseg_downloadmodel --model dlicv \
-         || echo "WARN: dlicv model not pre-fetched at build; will download at runtime" )
+        "git+https://github.com/MIC-DKFZ/HD-BET.git" \
+    || echo "WARN: HD-BET not installed; use --skullstrip bet (always present) or fix this layer"
+RUN ( pip3 install --no-cache-dir --break-system-packages "tensorflow-cpu>=2.9,<2.16" \
+        "git+https://github.com/CBICA/DeepMRSeg.git" \
+      && ( deepmrseg_downloadmodel --model dlicv || true ) ) \
+    || echo "WARN: DeepMRSeg (optional) not installed; use --skullstrip hdbet|bet"
 
 # ---- pipeline scripts + vendored PM code -------------------------------- #
 COPY pipeline /opt/pipeline

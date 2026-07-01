@@ -41,6 +41,7 @@ SMOOTH_SIGMA=2.54
 THREADS="${ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS:-4}"
 TPL_ITERS=4
 QC_MODE=gate
+SKULLSTRIP=hdbet   # deepmrseg|synthstrip|hdbet|bet (see skullstrip.sh)
 WORKDIR="${TMPDIR:-/tmp}/stageC.$$"
 SELF_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 VENDOR_T1="${VENDOR_T1_DIR:-$SELF_DIR/../../vendor/tom_t1_pipeline2}"
@@ -58,6 +59,7 @@ while [[ $# -gt 0 ]]; do
     --mni-brain)          MNI_BRAIN="$2"; shift 2;;
     --mni-mask)           MNI_MASK="$2"; shift 2;;
     --qc-mode)            QC_MODE="$2"; shift 2;;
+    --skullstrip)         SKULLSTRIP="$2"; shift 2;;
     --threads)            THREADS="$2"; shift 2;;
     --smoothing-sigma)    SMOOTH_SIGMA="$2"; shift 2;;
     --template-iterations) TPL_ITERS="$2"; shift 2;;
@@ -77,11 +79,11 @@ for t in aws antsRegistrationSyN.sh antsApplyTransforms antsMultivariateTemplate
   command -v "$t" >/dev/null || die "missing dependency: $t"
 done
 PRESKULL="$VENDOR_T1/preskullstripping.sh"
-DEEPMRSEG="$VENDOR_T1/skullstripping_deepmrseg.sh"
+SKULLSTRIP_SH="$SELF_DIR/skullstrip.sh"          # pluggable brain extraction
 FASTSEG="$VENDOR_T1/segmentation_fast.sh"
 REG2MNI="$VENDOR_T1/brain_registration_ants.sh"
 PROCESS_GM="$SELF_DIR/process_gm_ants.sh"
-for s in "$PRESKULL" "$DEEPMRSEG" "$FASTSEG" "$REG2MNI" "$PROCESS_GM" "$SELF_DIR/qc_structural.py"; do
+for s in "$PRESKULL" "$SKULLSTRIP_SH" "$FASTSEG" "$REG2MNI" "$PROCESS_GM" "$SELF_DIR/qc_structural.py"; do
   [[ -f "$s" ]] || die "required script not found: $s"
 done
 
@@ -133,9 +135,10 @@ for t1 in "${T1S[@]}"; do
   "$PRESKULL" -i "$t1" -o "$sd/n4.nii.gz" >/dev/null
   [[ -f "$sd/n4.nii.gz" ]] || die "[$ses] preskullstripping produced no output"
 
-  log "[$ses] DeepMRSeg / DLICV skull stripping"
-  "$DEEPMRSEG" -i "$sd/n4.nii.gz" -m "$sd/brainmask.nii.gz" -b "$sd/brain.nii.gz" >/dev/null
-  [[ -s "$sd/brainmask.nii.gz" && -s "$sd/brain.nii.gz" ]] || die "[$ses] DLICV produced no mask/brain"
+  log "[$ses] skull stripping (method=$SKULLSTRIP)"
+  "$SKULLSTRIP_SH" --method "$SKULLSTRIP" \
+    -i "$sd/n4.nii.gz" -m "$sd/brainmask.nii.gz" -b "$sd/brain.nii.gz" >/dev/null
+  [[ -s "$sd/brainmask.nii.gz" && -s "$sd/brain.nii.gz" ]] || die "[$ses] skull strip produced no mask/brain"
 
   v=$(run_qc "$ses" brainmask "$QCDIR/${BSUB}_${ses}_brainmask.png" \
         --t1 "$sd/n4.nii.gz" --mask "$sd/brainmask.nii.gz")

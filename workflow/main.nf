@@ -82,7 +82,7 @@ process stageC_structural {
     run_t1_structural.sh \
         --bids-bucket ${params.bids_bucket} --deriv-bucket ${params.deriv_bucket} \
         --bids-sub ${bids_sub} --mni-brain ${params.mni_brain} ${mnimask} \
-        --qc-mode ${params.qc_mode} \
+        --qc-mode ${params.qc_mode} --skullstrip ${params.skullstrip} \
         --threads ${task.cpus} --smoothing-sigma ${params.smoothing_sigma}
     """
 }

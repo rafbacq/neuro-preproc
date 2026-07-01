@@ -198,6 +198,23 @@ class TestPetModalityClassifier(unittest.TestCase):
                   "SCAN dynamic", "[BR-DY CTAC] UH CADRC BRAIN"]:
             self.assertIsNone(self.c(d)[0], d)
 
+    def test_dicom_radiopharmaceutical_strings(self):
+        # exactly the RadiopharmaceuticalInformationSequence values seen on SCAN
+        cases = {
+            "Florbetapir": ("amyloid", "florbetapir"),
+            "Florbetaben": ("amyloid", "florbetaben"),
+            "AV45": ("amyloid", "florbetapir"),
+            "Pittsburgh compound B": ("amyloid", "PiB"),
+            "AV1451": ("tau", "flortaucipir"),
+            "T807": ("tau", "flortaucipir"),
+            "PI2620": ("tau", "PI2620"),
+        }
+        for rp, exp in cases.items():
+            self.assertEqual(self.c(rp)[:2], exp, rp)
+        # FDG / acetate are read successfully but are NOT amyloid/tau
+        for rp in ["FDG -- fluorodeoxyglucose", "Fluorodeoxyglucose F^18^", "Acetat"]:
+            self.assertIsNone(self.c(rp)[0], rp)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
